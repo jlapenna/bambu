@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"os"
 	"os/exec"
@@ -490,31 +491,30 @@ func Run(ctx context.Context, st *Studio, ix *Index, req Request) (*Summary, err
 		}
 		args = append(args, "--load-custom-gcodes", paths["custom_gcode"])
 	}
-	args = append(args, "--outputdir", work, "--export-3mf", threemf)
-	args = append(args, sources...)
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, st.Binary, args...) //nolint:gosec // discovered slicer binary, validated args
-	cmd.Dir = work
-	var stdout, stderr strings.Builder
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	runErr := cmd.Run()
 	logPath := filepath.Join(work, "slicer.log")
-	_ = os.WriteFile(logPath, []byte(stdout.String()+stderr.String()), 0o600)
-
-	var res result
-	res.ReturnCode = 1
-	if b, err := os.ReadFile(filepath.Join(work, "result.json")); err == nil { //nolint:gosec // work dir
-		_ = json.Unmarshal(b, &res)
-	} else if runErr == nil {
-		res.ReturnCode = 0
+	output := []string{"--outputdir", work, "--export-3mf", threemf}
+	res, stderr, runErr := runStudio(ctx, st, work, logPath, slices.Concat(args, output, sources))
+	if res.ReturnCode == -50 && arrange == "1" && ctx.Err() == nil && supportsEnabled(cfgs.Process) {
+		// Studio's arrange keeps a margin for supports (24 mm for tree supports,
+		// 6 mm for normal ones), so it cannot place a part that fills the plate
+		// and nothing is sliced. Place the part with supports off, then slice
+		// that placement with the real settings. Studio still refuses G-code
+		// that leaves the plate.
+		if placed, err := placeWithoutSupports(ctx, st, cfgs, paths, filPaths, orient, sources[0], work); err == nil {
+			args[slices.Index(args, "--arrange")+1] = "0"
+			args[slices.Index(args, "--orient")+1] = "0"
+			res, stderr, runErr = runStudio(ctx, st, work, logPath, slices.Concat(args, output, []string{placed}))
+			cfgs.Notes = append(cfgs.Notes, "The part fills the plate, so it was placed without Bambu Studio's support margin; check in the preview that the supports stay on the plate.")
+		}
 	}
 	if ctx.Err() != nil {
 		return nil, errfmt.New(errfmt.ExitSliceFailed, "slicer timed out after 15 minutes").WithHint("simplify the model")
 	}
 	if runErr != nil || res.ReturnCode != 0 || !exists(filepath.Join(work, threemf)) {
 		details := []string{}
-		for _, l := range strings.Split(stderr.String(), "\n") {
+		for _, l := range strings.Split(stderr, "\n") {
 			l = strings.TrimSpace(l)
 			if l != "" && !strings.HasPrefix(l, "[") && !strings.Contains(l, "run found error") {
 				details = append(details, l)
@@ -632,6 +632,60 @@ func checkChanges(threemf string, tops []float64, logPath string) error {
 			WithData("wanted", want).WithData("filament_changes", j.FilamentChanges).WithData("log", logPath)
 	}
 	return nil
+}
+
+// runStudio runs one Studio CLI invocation in work and reads its result.json.
+func runStudio(ctx context.Context, st *Studio, work, logPath string, args []string) (result, string, error) {
+	_ = os.Remove(filepath.Join(work, "result.json"))
+	cmd := exec.CommandContext(ctx, st.Binary, args...) //nolint:gosec // discovered slicer binary, validated args
+	cmd.Dir = work
+	var stdout, stderr strings.Builder
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	runErr := cmd.Run()
+	_ = os.WriteFile(logPath, []byte(stdout.String()+stderr.String()), 0o600)
+
+	var res result
+	res.ReturnCode = 1
+	if b, err := os.ReadFile(filepath.Join(work, "result.json")); err == nil { //nolint:gosec // work dir
+		_ = json.Unmarshal(b, &res)
+	} else if runErr == nil {
+		res.ReturnCode = 0
+	}
+	return res, stderr.String(), runErr
+}
+
+func supportsEnabled(process map[string]any) bool {
+	v := str(process["enable_support"])
+	return v == "1" || v == "true"
+}
+
+// placeWithoutSupports has Studio arrange src with supports off and returns the
+// project holding that placement. Nothing is sliced.
+func placeWithoutSupports(ctx context.Context, st *Studio, cfgs *Configs, paths map[string]string, filPaths []string, orient, src, work string) (string, error) {
+	process := maps.Clone(cfgs.Process)
+	process["enable_support"] = "0"
+	b, _ := json.MarshalIndent(process, "", " ")
+	processPath := filepath.Join(work, "placement-process.json")
+	if err := os.WriteFile(processPath, b, 0o600); err != nil {
+		return "", errfmt.Wrap(errfmt.ExitConfig, err, "write placement config")
+	}
+	placed := filepath.Join(work, "placed.3mf")
+	if err := os.Remove(placed); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return "", errfmt.Wrap(errfmt.ExitConfig, err, "remove stale placement")
+	}
+	args := []string{
+		"--arrange", "1", "--orient", orient, "--allow-rotations=0", "--avoid-extrusion-cali-region",
+		"--load-settings", paths["machine"] + ";" + processPath, "--load-filaments", strings.Join(filPaths, ";"),
+		"--outputdir", work, "--export-3mf", "placed.3mf", src,
+	}
+	cmd := exec.CommandContext(ctx, st.Binary, args...) //nolint:gosec // discovered slicer binary, validated args
+	cmd.Dir = work
+	data, err := cmd.CombinedOutput()
+	_ = os.WriteFile(filepath.Join(work, "placement.log"), data, 0o600)
+	if err != nil || !exists(placed) {
+		return "", errors.New("Studio could not place the part with supports off")
+	}
+	return placed, nil
 }
 
 func or(a, b string) string {
