@@ -266,6 +266,10 @@ Resources are the first of `../Resources`, `../resources`, `../share/BambuStudio
 **Invocation:**
 - Absolute `--outputdir` (a work dir under the user cache). Bambu Studio chdirs into its bundle, so relative paths break.
 - `--slice 0 --arrange 1 --orient 0|1 --load-settings "m.json;p.json" --load-filaments f.json --export-3mf <name>.gcode.3mf <model>`
+- Supports on and Studio returns -50 (nothing placed on the plate): Studio's arrange reserves a support margin around
+  each part (24 mm tree, 6 mm normal), so a part that fills the plate is not placed. Run an arrange-only pass with
+  `enable_support` off (`--arrange 1 ... --export-3mf placed.3mf <model>`), then slice `placed.3mf` with the original
+  presets, `--arrange 0` and `--orient 0`, and add a note to the summary. Any other failure is reported as it is.
 - Two or more filaments: `--load-filaments "f.json;f_2.json"`, `--filament-colour "#RRGGBB;#RRGGBB"` (Studio sizes the
   purge from the colours) and `--load-custom-gcodes c.json` holding
   `{"mode":"MultiAsSingle","gcodes":[{"type":"ToolChange","print_z":<first layer top above Z>,"extruder":2,"color":"#RRGGBB","extra":""}]}`,
