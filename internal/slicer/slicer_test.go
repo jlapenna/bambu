@@ -266,6 +266,13 @@ func TestRunWithFakeStudio(t *testing.T) {
 	if args := readArgs(t); !strings.Contains(args, "--nozzle-volume-type\nHigh Flow\n") {
 		t.Fatalf("Studio needs the explicit nozzle volume type:\n%s", args)
 	}
+	flow.Sets = []string{`nozzle_volume_type=["High Flow","Standard"]`}
+	if _, err := Run(context.Background(), st, index(t), flow); err != nil {
+		t.Fatal(err)
+	}
+	if args := readArgs(t); !strings.Contains(args, "--nozzle-volume-type\nHigh Flow,Standard\n") {
+		t.Fatalf("Studio needs comma-separated nozzle volume types:\n%s", args)
+	}
 
 	t.Setenv("FAKE_FAIL", "1")
 	_, err = Run(context.Background(), st, index(t), rq)
