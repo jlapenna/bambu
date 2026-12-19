@@ -478,7 +478,7 @@ func Run(ctx context.Context, st *Studio, ix *Index, req Request) (*Summary, err
 		for i, v := range flow {
 			vals[i] = str(v)
 		}
-		args = append(args, "--nozzle-volume-type", strings.Join(vals, ";"))
+		args = append(args, "--nozzle-volume-type", strings.Join(vals, ","))
 	}
 	if len(tops) > 0 {
 		// the change the GUI's layer slider stores (CustomGCode::Info::from_json); MultiAsSingle: one extruder, AMS swaps
