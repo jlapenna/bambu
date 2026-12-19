@@ -282,6 +282,93 @@ func TestRunWithFakeStudio(t *testing.T) {
 	}
 }
 
+// plateFillingStudio emulates Studio for a part that fills the plate: with
+// supports on, arrange cannot place it and nothing is sliced (-50). It appends
+// each invocation's arguments, joined by spaces, to FAKE_ARGS.
+const plateFillingStudio = `#!/bin/sh
+out=""; name=""; slice=""; arrange=""; settings=""
+printf '%s\n' "$*" >> "$FAKE_ARGS"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --outputdir) out="$2"; shift ;;
+    --export-3mf) name="$2"; shift ;;
+    --slice) slice="$2"; shift ;;
+    --arrange) arrange="$2"; shift ;;
+    --load-settings) settings="$2"; shift ;;
+  esac
+  shift
+done
+process="${settings#*;}"
+if [ "$arrange" = 1 ] && { [ "$FAKE_EMPTY_PLATE" = 1 ] || grep -q '"enable_support": "1"' "$process"; }; then
+  echo '{"return_code": -50, "error_string": "One of the plate is empty or has no object fully inside it."}' > "$out/result.json"
+  exit 206
+fi
+cp "$FAKE_3MF" "$out/$name"
+[ -n "$slice" ] && echo '{"return_code": 0, "error_string": "Success.", "sliced_plates": [{"warning_message": ""}]}' > "$out/result.json"
+exit 0
+`
+
+func TestRunPlacesSupportedPartThatFillsThePlate(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell script fake")
+	}
+	dir := t.TempDir()
+	t.Setenv("FAKE_ARGS", filepath.Join(dir, "args"))
+	bin := filepath.Join(dir, "studio.sh")
+	_ = os.WriteFile(bin, []byte(plateFillingStudio), 0o755)
+	t.Setenv("FAKE_3MF", testutil.Write(t, dir, "prepared", testutil.Opts{}))
+	model := filepath.Join(dir, "part.stl")
+	_ = os.WriteFile(model, []byte("solid x\nendsolid x\n"), 0o600)
+	st := &Studio{Binary: bin, Resources: "testdata/resources"}
+	r := recipe.Recipe{
+		Name: "t", Process: "0.20mm Standard", Filament: "Bambu PLA Basic",
+		ProcessOverrides: map[string]any{"enable_support": "1"},
+	}
+	rq := req(r)
+	rq.Models, rq.Name, rq.OutDir, rq.WorkDir = []string{model}, "part-t", filepath.Join(dir, "out"), filepath.Join(dir, "work")
+	sum, err := Run(context.Background(), st, index(t), rq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := strings.Split(strings.TrimSpace(readArgs(t)), "\n")
+	if len(calls) != 3 {
+		t.Fatalf("want a failed slice, a placement and a slice of that placement:\n%s", strings.Join(calls, "\n"))
+	}
+	if !strings.Contains(calls[0], "--slice 0 --arrange 1 ") || !strings.HasSuffix(calls[0], " "+model) {
+		t.Fatalf("first the normal slice:\n%s", calls[0])
+	}
+	if strings.Contains(calls[1], "--slice") || !strings.Contains(calls[1], "--arrange 1 --orient 0 --allow-rotations=0 ") ||
+		!strings.Contains(calls[1], "placement-process.json") || !strings.HasSuffix(calls[1], "--export-3mf placed.3mf "+model) {
+		t.Fatalf("then a placement with supports off, without slicing:\n%s", calls[1])
+	}
+	if !strings.Contains(calls[2], "--slice 0 --arrange 0 --orient 0 ") || !strings.Contains(calls[2], ";"+filepath.Join(rq.WorkDir, "process.json")+" ") ||
+		!strings.HasSuffix(calls[2], filepath.Join(rq.WorkDir, "placed.3mf")) {
+		t.Fatalf("then that placement sliced with the real settings:\n%s", calls[2])
+	}
+	if !exists(sum.Gcode3MF) || len(sum.Notes) == 0 || !strings.Contains(sum.Notes[len(sum.Notes)-1], "support margin") {
+		t.Fatalf("sliced, with a note about the placement: %+v", sum)
+	}
+
+	// Without supports the same failure is reported as it is.
+	if err := os.Remove(os.Getenv("FAKE_ARGS")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("FAKE_EMPTY_PLATE", "1")
+	r.ProcessOverrides = nil
+	plain := req(r)
+	plain.Models, plain.Name, plain.OutDir, plain.WorkDir = []string{model}, "part-p", filepath.Join(dir, "out"), filepath.Join(dir, "work-p")
+	_, err = Run(context.Background(), st, index(t), plain)
+	if err == nil {
+		t.Fatal("expected an empty plate error without supports")
+	}
+	if e := errfmt.As(err); e.Code != errfmt.ExitSliceFailed || e.Data["return_code"] != -50 {
+		t.Fatalf("want slice failure with return_code -50, got exit %d and data %v", e.Code, e.Data)
+	}
+	if args := readArgs(t); strings.Count(args, "\n") != 1 {
+		t.Fatalf("want one Studio call without supports:\n%s", args)
+	}
+}
+
 func TestNextLayerTop(t *testing.T) {
 	proc := map[string]any{"initial_layer_print_height": "0.2", "layer_height": "0.2"}
 	for z, want := range map[float64]float64{4.0: 4.2, 0.2: 0.4, 5.2: 5.4} {

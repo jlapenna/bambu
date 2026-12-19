@@ -8,6 +8,7 @@ JSON field names and exit codes are part of the public API.
 
 ### Added
 - `slice --set nozzle_volume_type="High Flow"` slices for a high-flow nozzle. Stock machine presets omit the key, and Bambu Studio's CLI slices for a Standard nozzle unless it is passed as `--nozzle-volume-type`, so `slice` now does both. The saved project and summary settings record the requested type. Without the override the Studio invocation is unchanged.
+- A slicer regression test checks that with supports off, `slice` reports Studio's empty plate error (`-50`) after one call.
 - Multi-model `slice` keeps separate objects and stored orientation, using Studio's arrange with `--part-spacing` (default/minimum 3 mm). Batches must fit on one plate. Summaries add `models` and `part_spacing_mm`; `model` remains the first input.
 - X1C `start_line_clearance` preflight gate checks first-layer object lines and arcs against the front startup zones with a 1 mm margin. Collisions fail; unverified toolpaths fail in strict mode and send dry runs. Job JSON adds `first_layer_clearance` evidence.
 - `[print] timelapse` sets the recording default (on when omitted). `print send --no-timelapse` opts out for one print; the existing `--timelapse` explicitly opts in.
@@ -38,6 +39,7 @@ JSON field names and exit codes are part of the public API.
 - `monitor --snapshot-at-layer` waits for a positive reported total and ignores layer counts above that total, preventing a previous job's stale layer from consuming the snapshot during startup. Snapshots wait while the total is unknown.
 - The bundled skill command reference now includes `timelapse list` and `timelapse pull`, including latest-video selection and output paths.
 - Preflight distinguishes present but untyped AMS trays from empty slots and points to `bambu ams set` to configure the physical spool. Unknown detection is reported as unknown; the tray gate and exit codes are unchanged.
+- `slice` with supports enabled no longer fails with "no suitable objects on plate" for a part that fills the plate. Studio's arrange keeps a 24 mm (tree) or 6 mm (normal) support margin and places nothing when the part cannot spare it; `slice` then places the part with supports off and slices that placement with the requested settings, adding a note to the summary. Studio still rejects G-code that leaves the plate.
 - `slice --strict` rejects slicer warnings, including floating regions, with exit 11 before publishing new output files. JSON errors include the warnings and slicer log path; slicing without `--strict` still reports warnings in the summary.
 - `slice --set` now preserves JSON list values, including commas inside quoted entries; comma-separated batches and repeated overrides remain supported.
 - `print pause` and `print stop` now verify PAUSE or an idle state before exiting 0; `--wait` defaults to 30s and must be positive.
