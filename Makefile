@@ -24,8 +24,8 @@ fmt: tools
 	@$(GOFUMPT) -w $$(git ls-files '*.go')
 
 fmt-check: tools
-	@$(GOIMPORTS) -local $(MODULE) -l $$(git ls-files '*.go') | tee /dev/stderr | (! read)
-	@$(GOFUMPT) -l $$(git ls-files '*.go') | tee /dev/stderr | (! read)
+	@$(GOIMPORTS) -local $(MODULE) -l $$(git ls-files '*.go') | tee /dev/stderr | (! read -r file)
+	@$(GOFUMPT) -l $$(git ls-files '*.go') | tee /dev/stderr | (! read -r file)
 
 lint: tools
 	@$(GOLANGCI_LINT) run ./...

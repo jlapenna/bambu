@@ -10,6 +10,9 @@ JSON field names and exit codes are part of the public API.
 - Route fork source maintenance through a focused skill with local proof and printer authority boundaries.
 - Point the fork skill to the package map in AGENTS.md and use `make ci` without duplicating its steps.
 
+### Fixed
+- `make fmt-check` now fails under Dash when goimports or gofumpt reports an unformatted file.
+
 ## [0.1.0] - 2026-09-23
 
 ### Added
