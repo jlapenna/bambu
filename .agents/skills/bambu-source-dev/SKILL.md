@@ -5,15 +5,13 @@ description: Maintain bambu fork source, repository documentation and agent guid
 
 # Fork source maintenance
 
-Read [AGENTS.md](../../../AGENTS.md), [SPEC.md](../../../SPEC.md) and
-[README.md](../../../README.md). `internal/cmd/` owns CLI/output wiring;
-`internal/printer/` owns status and HMS decoding; `internal/preflight/` owns
-printer gates; `internal/job/` owns inspected 3MF payloads and AMS mapping.
-Slicer, FTPS and camera implementations retain their separate owners.
+Read [AGENTS.md](../../../AGENTS.md#project-structure) for package ownership,
+[SPEC.md](../../../SPEC.md) for the build contract and [README.md](../../../README.md)
+for CLI usage.
 `skills/bambu/` owns the consumer-facing printer workflow; preserve its explicit
 file/plate approval rules. JSON fields and exit codes are public API.
 
-For source changes, run `make ci`, the existing fmt/lint/vet/race-test/build gate.
+For source changes, run `make ci`.
 Its fakes do not need a printer and cannot prove a completed physical print.
 Documentation maintenance checks routes, metadata and consistency with SPEC
 and implementation. Update CHANGELOG.md as required by the root guide.
